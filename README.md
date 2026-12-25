@@ -1,6 +1,6 @@
 # GBC Art Studio (GBC 像素美术工坊)
 
-> 🌐 **在线使用（开启 GitHub Pages 后零下载即开即用）**：`https://refluxvr.github.io/gbc-art-studio/`
+> 🌐 **在线直用（GitHub Pages · 零下载即开即用）**：[https://refluxvr.github.io/gbc-art-studio/](https://refluxvr.github.io/gbc-art-studio/)
 
 面向 **Game Boy Color (GBC)** 硬件限制打造的三段式像素美术创作与硬件优化工坊（**① 灵感 → ② 工作 → ③ 编辑**）。零依赖、纯本地运行，一键打包为单文件离线 HTML，帮助你在 15-bit RGB555 色域、每 Tile 3/4 色与单行 10 OBJ 的严苛硬件条件下，完成从灵感发散、风格限制量产到商业级像素精修的完整闭环。
 
