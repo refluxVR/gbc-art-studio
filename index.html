@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GBC Art Studio — Game Boy Color 像素资产优化与绘制工坊</title>
+  <meta name="description" content="面向 Game Boy Color 硬件限制的独立像素美术工坊：支持 8x16 OBJ、8x8 OBJ、8x8 BG 模式、OKLab 表情特征保护、跨 Tile 色带平滑、RGB555 调色与像素级约束修图。" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%232dd4bf'/><text x='16' y='21' font-family='monospace' font-size='13' font-weight='bold' text-anchor='middle' fill='%23091314'>GBC</text></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">GBC</div>
+      <div>
+        <h1 class="brand-title">GBC Art Studio</h1>
+        <div class="brand-sub">15-bit Tile &amp; Palette Workbench</div>
+      </div>
+    </div>
+
+    <div class="topbar-group">
+      <button class="btn" id="btnLoadImg" title="导入原图 PNG（也可直接拖放至画布）">导入原图</button>
+      <button class="btn" id="btnLoadGpl" title="导入 GIMP .gpl 色盘文件">导入 .gpl</button>
+      <button class="btn" id="btnLoadPreset" title="重新加载内置 80×48 示例像素图">内置范例</button>
+      <input type="file" id="fileImgInput" accept="image/png,image/webp,image/gif,image/jpeg" hidden />
+      <input type="file" id="fileGplInput" accept=".gpl,.txt" hidden />
+    </div>
+
+    <div class="topbar-group">
+      <div class="seg-control" id="modeSwitch" role="group" aria-label="GBC Hardware Mode">
+        <button class="seg-btn active" data-mode="obj8x16">8×16 OBJ</button>
+        <button class="seg-btn" data-mode="obj8x8">8×8 OBJ</button>
+        <button class="seg-btn" data-mode="bg8x8">8×8 BG</button>
+        <button class="seg-btn" data-mode="hybrid8x8" title="内部纯实色8×8走4色BG/Window，边缘带透明像素走3色OBJ">8×8 混排</button>
+      </div>
+      <button class="btn btn-primary" id="btnOptimize">⚡ 智能优化</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Dock: Tools & Solver Parameters -->
+    <aside class="dock dock-left">
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">交互工具</span>
+          <span class="brand-sub" id="activeToolHint">拖动对比线</span>
+        </div>
+        <div class="tool-grid" id="toolGrid">
+          <button class="tool-btn active" data-tool="inspect" title="对比与查看 (V)">
+            <span class="tool-ico">⇄</span>
+            <span class="tool-lbl">对比/查看</span>
+          </button>
+          <button class="tool-btn" data-tool="pencil" title="在当前 Tile 色盘约束下直接修像素 (B)">
+            <span class="tool-ico">✎</span>
+            <span class="tool-lbl">像素画笔</span>
+          </button>
+          <button class="tool-btn" data-tool="eyedropper" title="吸取画布像素与色盘 (I)">
+            <span class="tool-ico">◎</span>
+            <span class="tool-lbl">吸管</span>
+          </button>
+          <button class="tool-btn" data-tool="tilepal" title="点击 Tile 指定/锁定当前选中的色盘 (T)">
+            <span class="tool-ico">▦</span>
+            <span class="tool-lbl">Tile 换盘</span>
+          </button>
+          <button class="tool-btn" data-tool="focus" title="涂抹眼睛/嘴巴/五官提高优化权重，右键擦除 (W)">
+            <span class="tool-ico">★</span>
+            <span class="tool-lbl">重点保护</span>
+          </button>
+          <button class="tool-btn" data-tool="overlay" title="在 OBJ 模式下点击添加/移除叠加补色精灵 (O)">
+            <span class="tool-ico">⧉</span>
+            <span class="tool-lbl">叠加精灵</span>
+          </button>
+        </div>
+        <div class="hint-box" id="toolDescBox">
+          拖动绿色中线对比原图与 GBC 结果；切换到「重点保护」涂抹眼睛与嘴巴后再点优化，可显著保留人物神态。
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">画布规格与网格对齐</span>
+          <button class="btn btn-sm" id="btnAutoOffset" title="自动搜索冲突最少的 Tile 偏移">自动对齐</button>
+        </div>
+        <div class="control-row">
+          <span class="control-label">画布尺寸</span>
+          <select class="select-input" id="canvasSizePreset" style="width: 136px;">
+            <option value="80x48">80×48 (10列)</option>
+            <option value="72x48">72×48 (9列·留1叠层)</option>
+            <option value="64x48">64×48 (8列·留2叠层)</option>
+            <option value="native">原图尺寸</option>
+            <option value="160x144">160×144 全屏</option>
+            <option value="custom">自定义…</option>
+          </select>
+        </div>
+        <div class="control-row" id="customSizeRow" style="display: none;">
+          <span class="control-label">宽 × 高</span>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="number" class="num-input" id="customW" value="80" min="8" max="256" step="8" />
+            <span>×</span>
+            <input type="number" class="num-input" id="customH" value="48" min="8" max="256" step="8" />
+          </div>
+        </div>
+        <div class="control-row">
+          <span class="control-label">网格偏移 (X / Y)</span>
+          <div style="display:flex; gap:4px;">
+            <input type="number" class="num-input" id="offsetX" value="0" min="0" max="7" />
+            <input type="number" class="num-input" id="offsetY" value="0" min="0" max="15" />
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">智能优化参数</span>
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-head">
+            <span class="control-label">五官/高光特征权重</span>
+            <span class="control-val" id="valFeatureBoost">1.2×</span>
+          </div>
+          <input type="range" id="rngFeatureBoost" min="0" max="3" step="0.1" value="1.2" />
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-head">
+            <span class="control-label">跨 Tile 色带平滑</span>
+            <span class="control-val" id="valSeamWeight">0.8</span>
+          </div>
+          <input type="range" id="rngSeamWeight" min="0" max="2.5" step="0.1" value="0.8" />
+        </div>
+
+        <div class="control-row">
+          <span class="control-label">像素过渡算法</span>
+          <select class="select-input" id="selDither" style="width: 136px;">
+            <option value="clean">纯净像素 (无抖动)</option>
+            <option value="bayer2">2×2 细微网点</option>
+            <option value="bayer4">4×4 有序抖动</option>
+            <option value="floyd">Tile内限幅扩散</option>
+          </select>
+        </div>
+
+        <label class="toggle-row">
+          <span class="control-label">共享深色描边 (防断线)</span>
+          <input type="checkbox" id="chkSharedDark" checked />
+        </label>
+
+        <label class="toggle-row">
+          <span class="control-label">清理孤立杂点像素</span>
+          <input type="checkbox" id="chkDespeckle" checked />
+        </label>
+
+        <div class="slider-block" id="overlaySliderBlock">
+          <div class="slider-head">
+            <span class="control-label">自动叠加补色 OBJ</span>
+            <span class="control-val" id="valAutoOverlays">0</span>
+          </div>
+          <input type="range" id="rngAutoOverlays" min="0" max="6" step="1" value="0" />
+          <div class="hint-box" style="margin-top:4px;">
+            注：GBC 单行上限 10 个 OBJ。80px 宽已占满 10 个；若右侧文字放 BG 层或人物独立绘制，可开启叠加精灵为眼睛/嘴部补纯白与纯红。
+          </div>
+        </div>
+
+        <div style="display:flex; gap:6px; margin-top:8px;">
+          <button class="btn btn-sm" id="btnClearFocus" style="flex:1; justify-content:center;">清空保护区</button>
+          <button class="btn btn-sm" id="btnClearLocks" style="flex:1; justify-content:center;">解锁 Tile</button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Center Viewport -->
+    <section class="stage-wrap" id="stageWrap">
+      <div class="stage-toolbar">
+        <div class="seg-control" id="viewSwitch">
+          <button class="seg-btn active" data-view="split">滑动对比</button>
+          <button class="seg-btn" data-view="side">并排对比</button>
+          <button class="seg-btn" data-view="edit">GBC 画布</button>
+          <button class="seg-btn" data-view="grid">Tile 网格图</button>
+        </div>
+
+        <div class="topbar-group">
+          <button class="btn btn-sm active-toggle" id="btnToggleGrid">网格</button>
+          <button class="btn btn-sm" id="btnToggleLabels">色盘号</button>
+          <button class="btn btn-sm" id="btnToggleHeatmap">冲突热图</button>
+          <button class="btn btn-sm" id="btnToggleLcd" title="模拟真机 GBC LCD 偏暖低饱和显示">LCD 色域</button>
+          <span style="width:1px; height:16px; background:var(--border-subtle); margin:0 2px;"></span>
+          <button class="btn btn-sm" id="btnUndo" title="撤销 (Ctrl+Z)">↶</button>
+          <button class="btn btn-sm" id="btnRedo" title="重做 (Ctrl+Y)">↷</button>
+          <select class="select-input" id="selZoom" style="width:66px; padding:2px 5px;">
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="6" selected>6×</option>
+            <option value="8">8×</option>
+            <option value="10">10×</option>
+            <option value="12">12×</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="stage-canvas-area" id="stageArea">
+        <div class="canvas-frame" id="canvasFrame">
+          <canvas id="mainCanvas"></canvas>
+          <div class="split-handle" id="splitHandle">
+            <div class="split-knob">⇄</div>
+          </div>
+        </div>
+        <div class="drop-overlay" id="dropOverlay">
+          <div style="font-size:16px; font-weight:700; color:var(--accent);">松开以导入 PNG 原图 或 .gpl 色盘</div>
+          <div style="font-size:12px; color:var(--text-secondary);">支持直接拖放任意像素图与 GIMP 色盘文件</div>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <div class="status-pills">
+          <span id="stCoord">XY: --,--</span>
+          <span id="stTile">Tile: --</span>
+          <span id="stPal">Palette: --</span>
+          <span id="stSize">80×48</span>
+        </div>
+        <div class="status-pills">
+          <span id="stFidelity" class="status-ok">还原度: --%</span>
+          <span id="stScanline">单行OBJ: --/10</span>
+        </div>
+      </footer>
+    </section>
+
+    <!-- Right Dock: Hardware Compliance, 8 Palettes & RGB555 Editor -->
+    <aside class="dock dock-right">
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">GBC 硬件合规检测</span>
+          <span class="brand-sub" id="hwModeBadge">8×16 OBJ</span>
+        </div>
+        <div class="hw-grid">
+          <div class="hw-stat" id="cardFidelity">
+            <div class="hw-stat-label">感知还原度</div>
+            <div class="hw-stat-val" id="hwFidelity">--%</div>
+          </div>
+          <div class="hw-stat" id="cardUniqueTiles">
+            <div class="hw-stat-label">去重 8×8 Tiles</div>
+            <div class="hw-stat-val" id="hwUnique">--</div>
+          </div>
+          <div class="hw-stat" id="cardOam">
+            <div class="hw-stat-label">OAM 精灵数</div>
+            <div class="hw-stat-val" id="hwOam">-- / 40</div>
+          </div>
+          <div class="hw-stat" id="cardScanline">
+            <div class="hw-stat-label">单行最高 OBJ</div>
+            <div class="hw-stat-val" id="hwScanline">-- / 10</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">8 组 GBC 色盘 (P0–P7)</span>
+          <div style="display:flex; gap:4px;">
+            <button class="btn btn-sm" id="btnLockAllPal" title="锁定全部 8 组色盘（使用当前/导入色盘）">全锁</button>
+            <button class="btn btn-sm" id="btnUnlockAllPal" title="解锁全部色盘让算法重新配色">全解</button>
+          </div>
+        </div>
+        <div class="palette-list" id="paletteList"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">RGB555 硬件调色器</span>
+          <span class="brand-sub" id="editSlotLabel">P0 · 色槽 1</span>
+        </div>
+        <div class="rgb555-box">
+          <div class="rgb555-preview-row">
+            <div class="rgb555-chip" id="rgbChip"></div>
+            <div class="rgb555-info">
+              <div class="rgb555-hex" id="rgbHex">#101830</div>
+              <div class="rgb555-word" id="rgbWord">GBC: 0x1862 (2, 3, 6)</div>
+            </div>
+          </div>
+          <div class="chan-row">
+            <span style="color:#f87171;">R</span>
+            <input type="range" id="slR5" min="0" max="31" value="2" />
+            <span id="valR5" style="text-align:right;">2</span>
+          </div>
+          <div class="chan-row">
+            <span style="color:#4ade80;">G</span>
+            <input type="range" id="slG5" min="0" max="31" value="3" />
+            <span id="valG5" style="text-align:right;">3</span>
+          </div>
+          <div class="chan-row">
+            <span style="color:#60a5fa;">B</span>
+            <input type="range" id="slB5" min="0" max="31" value="6" />
+            <span id="valB5" style="text-align:right;">6</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">导出生产资产</span>
+        </div>
+        <div class="export-row">
+          <button class="btn btn-primary" id="btnExpPng" style="justify-content:center;">导出 GBC PNG</button>
+          <button class="btn" id="btnExpGrid" style="justify-content:center;">导出网格图</button>
+          <button class="btn" id="btnExpGpl" style="justify-content:center;">导出 .gpl</button>
+          <button class="btn" id="btnExpC" style="justify-content:center;">导出 2bpp .h</button>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="presets.js"></script>
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
