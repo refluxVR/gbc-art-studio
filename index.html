@@ -184,11 +184,21 @@
           </div>
           <div class="control-row">
             <span class="control-label">规格档位</span>
-            <select class="select-input" id="nb3Spec" style="width:152px;">
-              <option value="gbc_16x24_topdown4">GBC 16×24 俯视 4向</option>
+            <select class="select-input" id="nb3Spec" style="width:158px;">
+              <option value="gbc_studio_64_side2">GBC 64×64 顶配横版 2向</option>
+              <option value="gbc_cozy_48_topdown4">GBC 48×48 精致俯视 4向</option>
+              <option value="gbc_hero_64_hybrid">GBC 64×64 超精混排 4帧</option>
+              <option value="gbc_16x24_topdown4" selected>GBC 16×24 俯视 4向</option>
               <option value="gbc_16_topdown4">GBC 16×16 俯视 4向</option>
               <option value="gbc_16x24_side2">GBC 16×24 横版 2向</option>
               <option value="gba_32_topdown4">GBA 32×32 俯视 4向</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <span class="control-label">NB3 画质模式</span>
+            <select class="select-input" id="nb3CraftTier" style="width:158px;">
+              <option value="rich_multipal">精致多色盘 (8×P0–P7)</option>
+              <option value="compact3">经典单色盘 (3色)</option>
             </select>
           </div>
           <div class="control-row">
@@ -480,9 +490,9 @@
         <div class="control-row" id="customSizeRow" style="display: none;">
           <span class="control-label">宽 × 高</span>
           <div style="display:flex; gap:4px; align-items:center;">
-            <input type="number" class="num-input" id="customW" value="80" min="8" max="256" step="8" />
+            <input type="number" class="num-input" id="customW" value="80" min="8" max="512" step="8" />
             <span>×</span>
-            <input type="number" class="num-input" id="customH" value="48" min="8" max="256" step="8" />
+            <input type="number" class="num-input" id="customH" value="48" min="8" max="512" step="8" />
           </div>
         </div>
         <div class="control-row">
@@ -490,6 +500,18 @@
           <div style="display:flex; gap:4px;">
             <input type="number" class="num-input" id="offsetX" value="0" min="0" max="7" />
             <input type="number" class="num-input" id="offsetY" value="0" min="0" max="15" />
+          </div>
+        </div>
+        <label class="toggle-row" style="margin-top:6px;">
+          <span class="control-label" title="开启后多帧共享 8 组色盘，但按单帧尺寸统计真实 OAM/单行上限并导出 metasprite_t">精灵表帧感知 (Sprite Sheet)</span>
+          <input type="checkbox" id="chkSheetMode" />
+        </label>
+        <div class="control-row" id="sheetFrameRow" style="display: none;">
+          <span class="control-label">单帧 W × H</span>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="number" class="num-input" id="sheetFrameW" value="24" min="8" max="160" step="8" />
+            <span>×</span>
+            <input type="number" class="num-input" id="sheetFrameH" value="24" min="8" max="144" step="8" />
           </div>
         </div>
       </section>

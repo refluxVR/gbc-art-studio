@@ -1,0 +1,74 @@
+name: GBC Art Studio CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 1. JS Syntax Check (node --check)
+        run: |
+          for f in *.js; do
+            echo "Checking $f..."
+            node --check "$f"
+          done
+
+      - name: 2. Standalone Bundle Consistency Check
+        run: |
+          python3 build_standalone.py
+          if ! git diff --exit-code gbc-art-studio.html; then
+            echo "::error::gbc-art-studio.html is out of sync! Run 'python3 build_standalone.py' and commit the updated file."
+            exit 1
+          fi
+
+      - name: 3. Privacy & Secret Keyword Scan
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, sys
+
+          patterns = [
+              (r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}", "GitHub token"),
+              (r"AIza[0-9A-Za-z\-_]{35}", "Google API key"),
+              (r"sk-[A-Za-z0-9]{20,}", "Secret API key"),
+              (r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", "Private key"),
+              (r"/Users/[A-Za-z0-9._-]+/", "Local macOS user path"),
+              (r"/home/[A-Za-z0-9._-]+/", "Local Linux user path"),
+              (r"C:\\\\Users\\\\[A-Za-z0-9._-]+\\\\", "Local Windows user path"),
+          ]
+
+          files = subprocess.check_output(["git", "ls-files"]).decode("utf-8").splitlines()
+          hits = []
+          for path in files:
+              if path.startswith(".github/workflows/"):
+                  continue
+              try:
+                  text = open(path, "r", encoding="utf-8", errors="ignore").read()
+              except OSError:
+                  continue
+              for rx, label in patterns:
+                  for m in re.finditer(rx, text):
+                      hits.append((path, label, m.group(0)[:40]))
+
+          if hits:
+              for path, label, sample in hits:
+                  print(f"::error file={path}::Potential privacy/secret leak ({label}): {sample}")
+              sys.exit(1)
+          print(f"Privacy scan passed across {len(files)} tracked files.")
+          PY

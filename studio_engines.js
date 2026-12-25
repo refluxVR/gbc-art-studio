@@ -77,6 +77,36 @@
   // =========================================================================
 
   const NB3_SPECS = {
+    gbc_studio_64_side2: {
+      label: 'GBC 64×64 顶配横版 2向 (studio_64 · 8列+2叠层)',
+      cellW: 64,
+      cellH: 64,
+      dirs: ['R', 'L'],
+      mirrorMap: { L: 'R' },
+      frames: 4,
+      gbcMode: 'obj8x16',
+      highDetail: true
+    },
+    gbc_cozy_48_topdown4: {
+      label: 'GBC 48×48 精致俯视 4向 (cozy_48 · 6列OBJ)',
+      cellW: 48,
+      cellH: 48,
+      dirs: ['S', 'E', 'N', 'W'],
+      mirrorMap: { W: 'E' },
+      frames: 4,
+      gbcMode: 'obj8x16',
+      highDetail: true
+    },
+    gbc_hero_64_hybrid: {
+      label: 'GBC 64×64 超精混排 4帧 (BG+OBJ 突破单行上限)',
+      cellW: 64,
+      cellH: 64,
+      dirs: ['S'],
+      mirrorMap: {},
+      frames: 4,
+      gbcMode: 'hybrid8x8',
+      highDetail: true
+    },
     gbc_16_topdown4: {
       label: 'GBC 16×16 俯视 4向 (宝可梦/织梦岛)',
       cellW: 16,
@@ -111,16 +141,18 @@
       dirs: ['S', 'E', 'N', 'W'],
       mirrorMap: { W: 'E' },
       frames: 4,
-      gbcMode: 'obj8x16'
+      gbcMode: 'obj8x16',
+      highDetail: true
     }
   };
 
   const nb3State = {
     specId: 'gbc_16x24_topdown4',
-    cycle: 'walk',          // walk | idle | run
-    headgear: 'hair',       // hair | hat | helmet | ears
-    outfit: 'tunic',        // tunic | cape | armor
-    weapon: 'none',         // none | sword | staff
+    craftTier: 'rich_multipal', // rich_multipal | compact3
+    cycle: 'walk',              // walk | idle | run
+    headgear: 'hair',           // hair | hat | helmet | ears
+    outfit: 'tunic',            // tunic | cape | armor
+    weapon: 'none',             // none | sword | staff
     lockHead: true,
     dualPalette: false,
     showMannequin: false,
@@ -360,7 +392,7 @@
     return sheet;
   }
 
-  // Port of nb3 extract_nb3_strip.py virtual-grid magenta extractor into pure browser JS!
+  // Port of nb3 extract_nb3_strip.py: optimal virtual-grid offset search + magenta defringe + binary alpha
   function extractRawNB3Image(img, spec) {
     const gw = spec.cellW * spec.frames;
     const gh = spec.cellH;
@@ -371,32 +403,109 @@
     sctx.drawImage(img, 0, 0);
     const data = sctx.getImageData(0, 0, img.width, img.height).data;
 
-    // Sample virtual grid at center of each logical cell + strip #FF00FF magenta background + snap RGB555
+    // Detect if top swatch bar exists (dark strip at y=0..~12% of height) and skip it automatically
+    let cropY0 = 0;
+    const isDarkBar = (y) => {
+      let darkCnt = 0;
+      for (let x = 0; x < img.width; x += 8) {
+        const i = (y * img.width + x) * 4;
+        if (data[i] < 45 && data[i + 1] < 45 && data[i + 2] < 55) darkCnt++;
+      }
+      return darkCnt > img.width / 12;
+    };
+    while (cropY0 < Math.floor(img.height * 0.22) && isDarkBar(cropY0)) cropY0++;
+    const activeH = Math.max(gh, img.height - cropY0);
+
+    const stepX = img.width / gw;
+    const stepY = activeH / gh;
+
+    // Find best sub-pixel virtual grid offset minimizing intra-cell gradient (edge-avoiding center sampling)
+    let bestOx = 0.5;
+    let bestOy = 0.5;
+    let bestScore = Infinity;
+    const probes = [0.35, 0.45, 0.5, 0.55, 0.65];
+    for (const oy of probes) {
+      for (const ox of probes) {
+        let score = 0;
+        let cnt = 0;
+        for (let y = 0; y < gh; y += 2) {
+          const sy = Math.min(img.height - 1, cropY0 + Math.floor((y + oy) * stepY));
+          for (let x = 0; x < gw; x += 2) {
+            const sx = Math.min(img.width - 1, Math.floor((x + ox) * stepX));
+            const i = (sy * img.width + sx) * 4;
+            const iR = (sy * img.width + Math.min(img.width - 1, sx + 1)) * 4;
+            const iD = (Math.min(img.height - 1, sy + 1) * img.width + sx) * 4;
+            score +=
+              Math.abs(data[i] - data[iR]) +
+              Math.abs(data[i + 1] - data[iR + 1]) +
+              Math.abs(data[i + 2] - data[iR + 2]) +
+              Math.abs(data[i] - data[iD]) +
+              Math.abs(data[i + 1] - data[iD + 1]) +
+              Math.abs(data[i + 2] - data[iD + 2]);
+            cnt++;
+          }
+        }
+        const avg = cnt > 0 ? score / cnt : Infinity;
+        if (avg < bestScore) {
+          bestScore = avg;
+          bestOx = ox;
+          bestOy = oy;
+        }
+      }
+    }
+
     const out = document.createElement('canvas');
     out.width = gw;
     out.height = gh;
     const octx = out.getContext('2d');
     const oid = octx.createImageData(gw, gh);
-    const stepX = img.width / gw;
-    const stepY = img.height / gh;
+    const keepFullRgb = nb3State.craftTier === 'rich_multipal';
 
-    const isMagenta = (r, g, b) => r > 180 && b > 180 && g < 110 && r - g > 80 && b - g > 80;
+    // Pink/magenta background + halo detector
+    const isMagentaBg = (r, g, b) =>
+      (r > 175 && b > 175 && g < 115 && r - g > 70 && b - g > 70) ||
+      (r > 210 && b > 200 && g < 140 && r - g > 90);
+
+    const alphaMap = new Uint8Array(gw * gh);
+    const rgbBuf = new Uint8Array(gw * gh * 3);
 
     for (let y = 0; y < gh; y++) {
-      const sy = Math.min(img.height - 1, Math.floor((y + 0.5) * stepY));
+      const sy = Math.min(img.height - 1, cropY0 + Math.floor((y + bestOy) * stepY));
       for (let x = 0; x < gw; x++) {
-        const sx = Math.min(img.width - 1, Math.floor((x + 0.5) * stepX));
+        const sx = Math.min(img.width - 1, Math.floor((x + bestOx) * stepX));
         const si = (sy * img.width + sx) * 4;
         const r = data[si], g = data[si + 1], b = data[si + 2], a = data[si + 3];
-        if (a < 128 || isMagenta(r, g, b)) continue;
-        const snapped = S.snapRgb([r, g, b]);
-        const di = (y * gw + x) * 4;
-        oid.data[di] = snapped[0];
-        oid.data[di + 1] = snapped[1];
-        oid.data[di + 2] = snapped[2];
-        oid.data[di + 3] = 255;
+        if (a < 128 || isMagentaBg(r, g, b)) continue;
+        const snapped = keepFullRgb ? [r, g, b] : S.snapRgb([r, g, b]);
+        const idx = y * gw + x;
+        alphaMap[idx] = 1;
+        rgbBuf[idx * 3] = snapped[0];
+        rgbBuf[idx * 3 + 1] = snapped[1];
+        rgbBuf[idx * 3 + 2] = snapped[2];
       }
     }
+
+    // Outer magenta despill / defringe pass (cleans pink edge halos next to transparent background)
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        const idx = y * gw + x;
+        if (!alphaMap[idx]) continue;
+        const r = rgbBuf[idx * 3], g = rgbBuf[idx * 3 + 1], b = rgbBuf[idx * 3 + 2];
+        const nearTrans =
+          x === 0 || y === 0 || x === gw - 1 || y === gh - 1 ||
+          !alphaMap[idx - 1] || !alphaMap[idx + 1] || !alphaMap[idx - gw] || !alphaMap[idx + gw];
+        if (nearTrans && r > 130 && b > 130 && r - g > 45 && b - g > 45) {
+          // Drop weak pink fringe pixel
+          alphaMap[idx] = 0;
+          continue;
+        }
+        oid.data[idx * 4] = r;
+        oid.data[idx * 4 + 1] = g;
+        oid.data[idx * 4 + 2] = b;
+        oid.data[idx * 4 + 3] = 255;
+      }
+    }
+
     octx.putImageData(oid, 0, 0);
     return out;
   }
@@ -404,8 +513,9 @@
   function exportNB3RefCard() {
     const spec = NB3_SPECS[nb3State.specId];
     const seed = S.getSeed();
+    const isRich = nb3State.craftTier === 'rich_multipal';
     const dir = spec.dirs[Math.min(nb3State.activeDirIdx, spec.dirs.length - 1)];
-    const scale = spec.cellW <= 16 ? 16 : 10;
+    const scale = spec.cellW <= 16 ? 16 : spec.cellW <= 32 ? 12 : 8;
     const pad = 16;
     const swBar = 52;
     const stripW = spec.cellW * spec.frames * scale;
@@ -419,11 +529,13 @@
     ctx.fillStyle = '#FF00FF';
     ctx.fillRect(0, 0, c.width, c.height);
 
-    // Top Palette Swatch Bar
+    // Top Palette Swatch Bar (3 colors in compact3, or 6+ multi-palette guide in rich_multipal)
     ctx.fillStyle = '#14171c';
     ctx.fillRect(0, 0, c.width, swBar);
-    const cols = seed.primaryPalette;
-    const swW = Math.floor((c.width - pad * 2 - 12) / cols.length);
+    const cols = isRich
+      ? [...seed.primaryPalette, ...seed.accentPalette.slice(1), [248, 248, 248]]
+      : seed.primaryPalette;
+    const swW = Math.floor((c.width - pad * 2 - (cols.length - 1) * 6) / cols.length);
     cols.forEach((rgb, i) => {
       const x = pad + i * (swW + 6);
       ctx.fillStyle = S.rgbToHex(rgb);
@@ -431,8 +543,8 @@
       ctx.strokeStyle = '#ffffff';
       ctx.strokeRect(x + 0.5, 8.5, swW - 1, 23);
       ctx.fillStyle = '#e5e9f0';
-      ctx.font = 'bold 11px monospace';
-      ctx.fillText(`COLOR_${i + 1}: ${S.rgbToHex(rgb)}`, x + 6, 44);
+      ctx.font = 'bold 10px monospace';
+      ctx.fillText(S.rgbToHex(rgb), x + 4, 44);
     });
 
     // Draw 4-frame mannequin row scaled up cleanly
@@ -443,25 +555,39 @@
 
     c.toBlob((blob) => {
       triggerDownload(blob, `gbc_nb3_ref2_${nb3State.specId}_${dir}.png`);
-      toast(`已导出带 3 色色卡的 NB3 虚拟网格参考卡 (${c.width}×${c.height})`);
+      toast(`已导出 ${isRich ? '精致多色盘' : '3色紧凑'} NB3 虚拟网格参考卡 (${c.width}×${c.height})`);
     });
   }
 
   function copyNB3Prompt() {
     const spec = NB3_SPECS[nb3State.specId];
     const seed = S.getSeed();
+    const isRich = nb3State.craftTier === 'rich_multipal';
     const hexes = seed.primaryPalette.map(S.rgbToHex).join(', ');
-    const prompt = [
-      `GAME BOY COLOR (GBC) TRUE-PIXEL SPRITE SHEET — STRICT 3-COLOR HARDWARE MODE`,
-      `- Target cell: ${spec.cellW}x${spec.cellH} logical pixels, ${spec.frames}-frame ${nb3State.cycle} cycle (1x${spec.frames} horizontal strip).`,
-      `- Background: PURE SOLID MAGENTA #FF00FF everywhere outside the character. Zero drop shadow, zero ground.`,
-      `- STRICT PALETTE LOCK: Use ONLY these 3 exact flat colors shown in the top swatch bar: ${hexes}. ZERO gradients, ZERO anti-aliasing, ZERO extra colors.`,
-      `- Outline: ${seed.outline === 'black1px' ? 'Crisp 1px solid dark outline' : 'Clean pixel edges'}. Shading: ${seed.shading === 'bayer2' ? '2x2 Bayer dither' : 'Flat 3-tone GBC blocks'}.`,
-      `- Follow Image 2's exact 4-frame pose alignment and virtual pixel grid 1:1. ${nb3State.lockHead ? 'Keep head pixels rigidly locked across all 4 frames for GBC VRAM tile reuse.' : ''}`
-    ].join('\n');
+    const accHexes = seed.accentPalette.map(S.rgbToHex).join(', ');
+
+    const prompt = isRich
+      ? [
+          `STUDIO-GRADE GAME BOY COLOR (GBC) MULTI-PALETTE TRUE-PIXEL SPRITE SHEET (${spec.cellW}x${spec.cellH})`,
+          `- Target cell: ${spec.cellW}x${spec.cellH} logical pixels, ${spec.frames}-frame ${nb3State.cycle} cycle (1x${spec.frames} horizontal strip, crisp pixel blocks aligned 1:1 to Image 2's virtual grid).`,
+          `- Background: PURE SOLID MAGENTA #FF00FF everywhere outside the character. Zero drop shadow, zero ground, zero anti-aliasing.`,
+          `- GBC MULTI-PALETTE CRAFT (up to 8 hardware palettes P0-P7): Build the character with rich studio pixel craft (${spec.cellW >= 48 ? 'expressive 2x3 jewel eyes with 1px white specular catchlight, layered hair highlights, crisp 1px dark outer outline' : 'clean anime eyes, crisp 1px dark outline'}).`,
+          `- COLOR DISCIPLINE FOR GBC TILES: Use 10-16 clean flat colors anchored on primary [${hexes}] + accent [${accHexes}] + pure white #F8F8F8 highlights. Keep each 8x16 region cleanly grouped into 3 flat tones (zero soft gradients, zero blurry shading) so GBC Art Studio's OKLab 8-palette solver preserves 95%+ fidelity.`,
+          `- Follow Image 2's exact 4-frame pose alignment. ${nb3State.lockHead ? 'Keep head & hair silhouette consistent across frames for GBC VRAM tile reuse.' : ''}`
+        ].join('\n')
+      : [
+          `GAME BOY COLOR (GBC) TRUE-PIXEL SPRITE SHEET — STRICT 3-COLOR HARDWARE MODE`,
+          `- Target cell: ${spec.cellW}x${spec.cellH} logical pixels, ${spec.frames}-frame ${nb3State.cycle} cycle (1x${spec.frames} horizontal strip).`,
+          `- Background: PURE SOLID MAGENTA #FF00FF everywhere outside the character. Zero drop shadow, zero ground.`,
+          `- STRICT PALETTE LOCK: Use ONLY these 3 exact flat colors shown in the top swatch bar: ${hexes}. ZERO gradients, ZERO anti-aliasing, ZERO extra colors.`,
+          `- Outline: ${seed.outline === 'black1px' ? 'Crisp 1px solid dark outline' : 'Clean pixel edges'}. Shading: ${seed.shading === 'bayer2' ? '2x2 Bayer dither' : 'Flat 3-tone GBC blocks'}.`,
+          `- Follow Image 2's exact 4-frame pose alignment and virtual pixel grid 1:1. ${nb3State.lockHead ? 'Keep head pixels rigidly locked across all 4 frames for GBC VRAM tile reuse.' : ''}`
+        ].join('\n');
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(prompt).then(() => toast('已复制 GBC 3 色严格约束 NB3 Prompt'));
+      navigator.clipboard.writeText(prompt).then(() =>
+        toast(isRich ? '已复制「精致多色盘」NB3 顶配 Prompt' : '已复制「经典 3 色」NB3 Prompt')
+      );
     } else {
       toast('Prompt 已生成');
     }
@@ -489,13 +615,13 @@
         const saved = Math.max(0, unlockedTiles.unique - curTiles.unique);
         if (saved > 0) saveText = ` · 锁头省 ${saved} Tiles`;
       }
-      metricsEl.textContent = `${sheet.width}×${sheet.height} · 唯一 8×8 Tiles: ${curTiles.unique}/${curTiles.total}${saveText}`;
+      metricsEl.textContent = `${sheet.width}×${sheet.height} (单帧 ${spec.cellW}×${spec.cellH}) · 唯一 8×8 Tiles: ${curTiles.unique}${saveText}`;
     }
 
     // 1. Render full sheet canvas
     const sheetDisp = $('nb3SheetCanvas');
     if (sheetDisp) {
-      const zoom = spec.cellW >= 32 ? 3 : 4;
+      const zoom = spec.cellW >= 64 ? 2 : spec.cellW >= 48 ? 2 : spec.cellW >= 32 ? 3 : 4;
       sheetDisp.width = sheet.width * zoom;
       sheetDisp.height = sheet.height * zoom;
       const ctx = sheetDisp.getContext('2d');
@@ -524,7 +650,7 @@
     // 2. Render live animation preview canvas
     const animDisp = $('nb3AnimCanvas');
     if (animDisp) {
-      const zoom = spec.cellW >= 32 ? 4 : 6;
+      const zoom = spec.cellW >= 64 ? 3 : spec.cellW >= 48 ? 3 : spec.cellW >= 32 ? 4 : 6;
       animDisp.width = spec.cellW * zoom;
       animDisp.height = spec.cellH * zoom;
       const ctx = animDisp.getContext('2d');
@@ -982,6 +1108,7 @@
       });
     };
     bindNB3('nb3Spec', 'specId');
+    bindNB3('nb3CraftTier', 'craftTier');
     bindNB3('nb3Cycle', 'cycle');
     bindNB3('nb3Headgear', 'headgear');
     bindNB3('nb3Outfit', 'outfit');
@@ -1046,12 +1173,16 @@
         const spec = NB3_SPECS[nb3State.specId];
         const sheet = nb3State.customExtractedSheet || nb3State.sheetCanvas || buildNB3Sheet();
         const seed = S.getSeed();
+        const isRichImport = nb3State.craftTier === 'rich_multipal' && !!nb3State.customExtractedSheet;
         window.GBCEditorBridge.importCanvasIntoEditor(sheet, {
           assetName: `nb3_${nb3State.specId}_${nb3State.cycle}`,
           mode: spec.gbcMode,
           canvasPreset: 'native',
-          palettes: S.buildGbc8Palettes(seed),
-          lockPaletteCount: nb3State.dualPalette ? 2 : 1
+          sheetMode: true,
+          frameW: spec.cellW,
+          frameH: spec.cellH,
+          palettes: isRichImport ? null : S.buildGbc8Palettes(seed),
+          lockPaletteCount: isRichImport ? 0 : (nb3State.dualPalette ? 2 : 1)
         });
       });
     }
@@ -1191,6 +1322,9 @@
           assetName: `ply2d_${plyState.preset}_${plyState.bakeDirs}dir`,
           mode: 'obj8x8',
           canvasPreset: 'native',
+          sheetMode: true,
+          frameW: 24,
+          frameH: 24,
           palettes: S.buildGbc8Palettes(seed),
           lockPaletteCount: 2
         });

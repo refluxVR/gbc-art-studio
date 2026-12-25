@@ -18,6 +18,9 @@
     customH: 48,
     offsetX: 0,
     offsetY: 0,
+    sheetMode: false,
+    sheetFrameW: 24,
+    sheetFrameH: 24,
     featureBoost: 1.2,
     seamWeight: 0.8,
     dither: 'clean',
@@ -94,8 +97,8 @@
     if (state.canvasPreset === '64x48') return { w: 64, h: 48 };
     if (state.canvasPreset === '160x144') return { w: 160, h: 144 };
     return {
-      w: Math.max(8, Math.min(256, parseInt(state.customW, 10) || rawImg.width)),
-      h: Math.max(8, Math.min(256, parseInt(state.customH, 10) || rawImg.height))
+      w: Math.max(8, Math.min(512, parseInt(state.customW, 10) || rawImg.width)),
+      h: Math.max(8, Math.min(512, parseInt(state.customH, 10) || rawImg.height))
     };
   }
 
@@ -353,6 +356,45 @@
       ctx.restore();
     }
 
+    // Sprite Sheet Frame Dividers
+    if (state.sheetMode && state.sheetFrameW >= 8 && state.sheetFrameH >= 8) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.82)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 3]);
+      const fw = state.sheetFrameW;
+      const fh = state.sheetFrameH;
+      for (let fx = 0; fx <= res.width; fx += fw) {
+        ctx.beginPath();
+        ctx.moveTo(oxPx + fx * scale + 0.5, oyPx);
+        ctx.lineTo(oxPx + fx * scale + 0.5, oyPx + res.height * scale);
+        ctx.stroke();
+      }
+      for (let fy = 0; fy <= res.height; fy += fh) {
+        ctx.beginPath();
+        ctx.moveTo(oxPx, oyPx + fy * scale + 0.5);
+        ctx.lineTo(oxPx + res.width * scale, oyPx + fy * scale + 0.5);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      if (scale >= 3) {
+        ctx.font = 'bold 10px ui-monospace, monospace';
+        let fi = 0;
+        for (let fy = 0; fy + fh <= res.height; fy += fh) {
+          for (let fx = 0; fx + fw <= res.width; fx += fw) {
+            const lx = oxPx + fx * scale + 3;
+            const ly = oyPx + fy * scale + 12;
+            ctx.fillStyle = 'rgba(9, 19, 20, 0.8)';
+            ctx.fillRect(lx - 1, ly - 10, 22, 12);
+            ctx.fillStyle = '#2dd4bf';
+            ctx.fillText(`F${fi}`, lx + 1, ly);
+            fi++;
+          }
+        }
+      }
+      ctx.restore();
+    }
+
     // Accent Overlay OBJ Boxes
     if (res.overlays && res.overlays.length > 0) {
       ctx.save();
@@ -449,19 +491,38 @@
     const s = res.stats;
     const mode = E.MODES[res.mode];
 
-    $('hwModeBadge').textContent = mode.label;
+    $('hwModeBadge').textContent = state.sheetMode ? `${mode.label} · 精灵表` : mode.label;
     $('hwFidelity').textContent = `${s.fidelityPct}%`;
     $('hwUnique').textContent = `${s.unique8x8Tiles}`;
     $('stFidelity').textContent = `还原度: ${s.fidelityPct}%`;
 
+    const oamLbl = $('cardOam').querySelector('.hw-stat-label');
+    const scanLbl = $('cardScanline').querySelector('.hw-stat-label');
+
     if (mode.transparent) {
-      $('hwOam').textContent = `${s.totalOam} / ${mode.maxOam}`;
-      $('hwScanline').textContent = `${s.maxPerScanline} / ${mode.maxPerScanline}`;
-      $('stScanline').textContent = `单行OBJ: ${s.maxPerScanline}/${mode.maxPerScanline}`;
-      $('cardOam').classList.toggle('alert', s.oamExceeded);
-      $('cardScanline').classList.toggle('alert', s.scanlineExceeded);
-      $('stScanline').className = s.scanlineExceeded ? 'status-err' : 'status-ok';
+      if (state.sheetMode && E.analyzeSpriteSheetFrames) {
+        const fs = E.analyzeSpriteSheetFrames(res, state.sheetFrameW, state.sheetFrameH);
+        if (oamLbl) oamLbl.textContent = `单帧最高 OAM (${fs.frameCount}帧)`;
+        if (scanLbl) scanLbl.textContent = '单帧最高行 OBJ';
+        $('hwOam').textContent = `${fs.maxFrameOam} / ${mode.maxOam}`;
+        $('hwScanline').textContent = `${fs.maxFrameScanline} / ${mode.maxPerScanline}`;
+        $('stScanline').textContent = `单帧OBJ: ${fs.maxFrameScanline}/${mode.maxPerScanline} (${fs.frameCount}帧)`;
+        $('cardOam').classList.toggle('alert', fs.oamExceeded);
+        $('cardScanline').classList.toggle('alert', fs.scanlineExceeded);
+        $('stScanline').className = fs.scanlineExceeded ? 'status-err' : 'status-ok';
+      } else {
+        if (oamLbl) oamLbl.textContent = 'OAM 精灵数';
+        if (scanLbl) scanLbl.textContent = '单行最高 OBJ';
+        $('hwOam').textContent = `${s.totalOam} / ${mode.maxOam}`;
+        $('hwScanline').textContent = `${s.maxPerScanline} / ${mode.maxPerScanline}`;
+        $('stScanline').textContent = `单行OBJ: ${s.maxPerScanline}/${mode.maxPerScanline}`;
+        $('cardOam').classList.toggle('alert', s.oamExceeded);
+        $('cardScanline').classList.toggle('alert', s.scanlineExceeded);
+        $('stScanline').className = s.scanlineExceeded ? 'status-err' : 'status-ok';
+      }
     } else {
+      if (oamLbl) oamLbl.textContent = 'OAM 精灵数';
+      if (scanLbl) scanLbl.textContent = '单行最高 OBJ';
       $('hwOam').textContent = 'BG 层 (无限制)';
       $('hwScanline').textContent = 'BG 层 (无限制)';
       $('stScanline').textContent = 'BG 模式 (4色/Tile)';
@@ -856,9 +917,12 @@
   function exportCHeader() {
     const res = state.result;
     if (!res) return;
-    const text = E.exportGBCCHeader(res, state.assetName);
+    const sheetOpts = state.sheetMode
+      ? { enabled: true, frameW: state.sheetFrameW, frameH: state.sheetFrameH }
+      : null;
+    const text = E.exportGBCCHeader(res, state.assetName, sheetOpts);
     triggerDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${state.assetName}_${res.mode}.h`);
-    showToast('已导出 GBDK 2bpp C 头文件');
+    showToast(state.sheetMode ? '已导出 GBDK 2bpp + metasprite_t 动画头文件' : '已导出 GBDK 2bpp C 头文件');
   }
 
   // ---- Load Built-in Sample 80×48 Preset ----
@@ -1142,6 +1206,37 @@
     else if (k === 'g') $('btnToggleGrid').click();
   });
 
+  // ---- Sprite Sheet Mode Controls ----
+  function syncSheetUi() {
+    const chk = $('chkSheetMode');
+    const row = $('sheetFrameRow');
+    const fw = $('sheetFrameW');
+    const fh = $('sheetFrameH');
+    if (chk) chk.checked = !!state.sheetMode;
+    if (row) row.style.display = state.sheetMode ? 'flex' : 'none';
+    if (fw) fw.value = state.sheetFrameW;
+    if (fh) fh.value = state.sheetFrameH;
+  }
+
+  if ($('chkSheetMode')) {
+    $('chkSheetMode').addEventListener('change', (e) => {
+      state.sheetMode = e.target.checked;
+      syncSheetUi();
+      renderHardwareStats();
+      renderCanvas();
+    });
+  }
+  ['sheetFrameW', 'sheetFrameH'].forEach((id) => {
+    if ($(id)) {
+      $(id).addEventListener('change', () => {
+        state.sheetFrameW = Math.max(8, Math.min(160, parseInt($('sheetFrameW').value, 10) || 24));
+        state.sheetFrameH = Math.max(8, Math.min(144, parseInt($('sheetFrameH').value, 10) || 24));
+        renderHardwareStats();
+        renderCanvas();
+      });
+    }
+  });
+
   // ---- Cross-Stage Bridge (Stage 1 / Stage 2 <-> Stage 3 Editor) ----
   async function importCanvasIntoEditor(srcCanvas, options = {}) {
     if (!srcCanvas) return;
@@ -1164,6 +1259,21 @@
     state.offsetY = 0;
     $('offsetX').value = 0;
     $('offsetY').value = 0;
+    state.sheetMode = !!options.sheetMode;
+    if (options.frameW) state.sheetFrameW = options.frameW;
+    if (options.frameH) state.sheetFrameH = options.frameH;
+    syncSheetUi();
+
+    // Auto-select sensible zoom for large high-detail sheets
+    const maxDim = Math.max(srcCanvas.width, srcCanvas.height);
+    if (maxDim >= 192) {
+      state.zoom = 2;
+      $('selZoom').value = '2';
+    } else if (maxDim >= 128) {
+      state.zoom = 4;
+      $('selZoom').value = '4';
+    }
+
     state.lockedTiles = {};
     state.manualOverlays = [];
 
@@ -1194,7 +1304,10 @@
     if (typeof window.switchStudioStage === 'function') {
       window.switchStudioStage('editor');
     }
-    showToast(options.toast || `已载入 ${state.assetName} (${srcCanvas.width}×${srcCanvas.height}) 至精修编辑器`);
+    showToast(
+      options.toast ||
+        `已载入 ${state.assetName} (${srcCanvas.width}×${srcCanvas.height}${state.sheetMode ? ` · 单帧 ${state.sheetFrameW}×${state.sheetFrameH}` : ''}) 至精修编辑器`
+    );
   }
 
   function pushCurrentPaletteToStyleSeed() {
