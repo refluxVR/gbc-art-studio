@@ -14,30 +14,415 @@
       <div class="brand-mark">GBC</div>
       <div>
         <h1 class="brand-title">GBC Art Studio</h1>
-        <div class="brand-sub">15-bit Tile &amp; Palette Workbench</div>
+        <div class="brand-sub">灵感 · 风格工作台 · 硬件精修</div>
       </div>
     </div>
 
-    <div class="topbar-group">
-      <button class="btn" id="btnLoadImg" title="导入原图 PNG（也可直接拖放至画布）">导入原图</button>
-      <button class="btn" id="btnLoadGpl" title="导入 GIMP .gpl 色盘文件">导入 .gpl</button>
-      <button class="btn" id="btnLoadPreset" title="重新加载内置 80×48 示例像素图">内置范例</button>
-      <input type="file" id="fileImgInput" accept="image/png,image/webp,image/gif,image/jpeg" hidden />
-      <input type="file" id="fileGplInput" accept=".gpl,.txt" hidden />
+    <div class="seg-control stage-nav" id="stageNav" role="tablist" aria-label="Studio Workflow Stages">
+      <button class="seg-btn" data-stage="inspiration">① 灵感</button>
+      <button class="seg-btn" data-stage="studio">② 工作</button>
+      <button class="seg-btn active" data-stage="editor">③ 编辑</button>
     </div>
 
-    <div class="topbar-group">
+    <div class="seed-pill" id="globalSeedPill" title="当前全局美学基准 (Style Seed)，跨三阶段同步">
+      <span class="seed-pill-label">美学基准</span>
+      <span class="seed-pill-swatches" id="globalSeedSwatches"></span>
+      <span class="seed-pill-name" id="globalSeedName">金银冒险</span>
+    </div>
+
+    <div class="topbar-group editor-only-controls" id="editorTopControls">
+      <button class="btn btn-sm" id="btnLoadImg" title="导入原图 PNG（也可直接拖放至画布）">导入原图</button>
+      <button class="btn btn-sm" id="btnLoadGpl" title="导入 GIMP .gpl 色盘文件">导入 .gpl</button>
+      <button class="btn btn-sm" id="btnLoadPreset" title="重新加载内置 80×48 示例像素图">范例</button>
+      <button class="btn btn-sm" id="btnPushSeedFromEditor" title="将当前色盘与画布提取为全局美学基准">设为基准</button>
+      <input type="file" id="fileImgInput" accept="image/png,image/webp,image/gif,image/jpeg" hidden />
+      <input type="file" id="fileGplInput" accept=".gpl,.txt" hidden />
       <div class="seg-control" id="modeSwitch" role="group" aria-label="GBC Hardware Mode">
         <button class="seg-btn active" data-mode="obj8x16">8×16 OBJ</button>
         <button class="seg-btn" data-mode="obj8x8">8×8 OBJ</button>
         <button class="seg-btn" data-mode="bg8x8">8×8 BG</button>
         <button class="seg-btn" data-mode="hybrid8x8" title="内部纯实色8×8走4色BG/Window，边缘带透明像素走3色OBJ">8×8 混排</button>
       </div>
-      <button class="btn btn-primary" id="btnOptimize">⚡ 智能优化</button>
+      <button class="btn btn-primary btn-sm" id="btnOptimize">⚡ 智能优化</button>
     </div>
   </header>
 
-  <main class="workspace">
+  <!-- ==================== STAGE 1: INSPIRATION ==================== -->
+  <section class="stage-view" id="stageInspiration">
+    <aside class="dock dock-left">
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">① 灵感发散参数</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">题材类型</span>
+          <select class="select-input" id="inspTheme" style="width:148px;">
+            <option value="any">🎲 全部混合随机</option>
+            <option value="hero">冒险者 / 角色</option>
+            <option value="monster">怪物 / 宠物</option>
+            <option value="mecha">机甲 / 飞船</option>
+            <option value="item">道具 / 武器</option>
+            <option value="prop">场景 / 物件</option>
+          </select>
+        </div>
+        <div class="control-row">
+          <span class="control-label">色板策略</span>
+          <select class="select-input" id="inspPaletteMode" style="width:148px;">
+            <option value="random_curated">随机经典 GBC 色板</option>
+            <option value="random_harmonious">随机和谐 RGB555</option>
+          </select>
+        </div>
+        <div class="control-row">
+          <span class="control-label">基础尺寸</span>
+          <select class="select-input" id="inspSize" style="width:148px;">
+            <option value="16x16">16×16 经典 GBC</option>
+            <option value="16x24">16×24 (8×16 OBJ)</option>
+            <option value="24x24">24×24 中型精灵</option>
+          </select>
+        </div>
+        <div class="control-row">
+          <span class="control-label">描边风格</span>
+          <select class="select-input" id="inspOutline" style="width:148px;">
+            <option value="black1px">纯黑 1px 外描边</option>
+            <option value="tinted">深色同色系描边</option>
+            <option value="none">无描边</option>
+          </select>
+        </div>
+        <div class="control-row">
+          <span class="control-label">明暗语法</span>
+          <select class="select-input" id="inspShading" style="width:148px;">
+            <option value="flat3">扁平 3 色块</option>
+            <option value="bayer2">2×2 复古抖动</option>
+            <option value="contrast">高对比顶光</option>
+          </select>
+        </div>
+        <label class="toggle-row">
+          <span class="control-label">双色盘分块 (头/身)</span>
+          <input type="checkbox" id="inspDualPal" />
+        </label>
+        <button class="btn btn-primary" id="btnInspRoll" style="width:100%; justify-content:center; margin-top:6px;">
+          🎲 随机生成 12 个灵感
+        </button>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">导入参考图确立标准</span>
+        </div>
+        <button class="btn" id="btnInspImportRef" style="width:100%; justify-content:center;">
+          导入外部参考图 (PNG)
+        </button>
+        <input type="file" id="fileInspRefInput" accept="image/png,image/webp,image/jpeg" hidden />
+        <div class="hint-box">
+          自动从参考图提取 3 阶 RGB555 硬件色板，作为全局「美学基准」同步至第 ② 阶段风格工作台。
+        </div>
+      </section>
+    </aside>
+
+    <div class="insp-center">
+      <div class="stage-toolbar">
+        <span class="section-title">头脑风暴灵感墙（点击任意卡片预览并锁定为美学基准）</span>
+        <span class="brand-sub">严格 15-bit RGB555 · 零半透明</span>
+      </div>
+      <div class="insp-gallery-wrap">
+        <div class="insp-gallery-grid" id="inspGalleryGrid"></div>
+      </div>
+    </div>
+
+    <aside class="dock dock-right">
+      <section class="section">
+        <div class="section-head">
+          <span class="section-title">选中灵感 · 美学基准预览</span>
+        </div>
+        <div class="insp-detail-box">
+          <div class="insp-detail-preview" id="inspDetailPreview"></div>
+          <div class="insp-detail-meta" id="inspDetailMeta">--</div>
+          <div class="insp-detail-swatches" id="inspDetailSwatches"></div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:7px; margin-top:10px;">
+          <button class="btn btn-primary" id="btnInspToStudio" style="justify-content:center;">
+            锁定美学基准 → 进入工作台 ②
+          </button>
+          <button class="btn" id="btnInspLockSeed" style="justify-content:center;">
+            仅锁定为全局美学基准 (Style Seed)
+          </button>
+          <button class="btn" id="btnInspToEditor" style="justify-content:center;">
+            直接送入精修编辑器 ③
+          </button>
+        </div>
+        <div class="hint-box" style="margin-top:10px;">
+          锁定美学基准后，第 ② 阶段的 <strong>NB3 角色引擎</strong> 与 <strong>PLY2D 3D 堆叠引擎</strong> 会自动继承这套 RGB555 色板与描边规则，保证整套项目美术风格统一。
+        </div>
+      </section>
+    </aside>
+  </section>
+
+  <!-- ==================== STAGE 2: STUDIO (STYLE ENGINES) ==================== -->
+  <section class="stage-view" id="stageStudio">
+    <div class="studio-engine-bar">
+      <div class="topbar-group">
+        <span class="section-title" style="margin-right:4px;">风格限制引擎</span>
+        <button class="btn btn-sm engine-tab-btn active" data-engine="nb3-char">
+          🦴 NB3 角色视角工作流
+        </button>
+        <button class="btn btn-sm engine-tab-btn" data-engine="ply2d-stack">
+          🧊 PLY2D 2D堆叠模拟3D
+        </button>
+        <button class="btn btn-sm engine-tab-btn" data-engine="tileset-9" disabled title="预留扩展引擎槽位">
+          ＋ 更多风格引擎 (可扩展)
+        </button>
+      </div>
+      <span class="brand-sub">严格遵循当前美学基准 · 一键送入编辑器 ③ 商业级精修</span>
+    </div>
+
+    <!-- Engine A: NB3 Character Pipeline -->
+    <div class="engine-pane" data-engine="nb3-char">
+      <aside class="dock dock-left">
+        <section class="section">
+          <div class="section-head">
+            <span class="section-title">视角与硬件规格限制</span>
+          </div>
+          <div class="control-row">
+            <span class="control-label">规格档位</span>
+            <select class="select-input" id="nb3Spec" style="width:152px;">
+              <option value="gbc_16x24_topdown4">GBC 16×24 俯视 4向</option>
+              <option value="gbc_16_topdown4">GBC 16×16 俯视 4向</option>
+              <option value="gbc_16x24_side2">GBC 16×24 横版 2向</option>
+              <option value="gba_32_topdown4">GBA 32×32 俯视 4向</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <span class="control-label">动作循环</span>
+            <select class="select-input" id="nb3Cycle" style="width:152px;">
+              <option value="walk">Walk 行走 (4帧)</option>
+              <option value="run">Run 奔跑 (4帧)</option>
+              <option value="idle">Idle 待机 (4帧)</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <span class="control-label">头饰造型</span>
+            <select class="select-input" id="nb3Headgear" style="width:152px;">
+              <option value="hair">经典短发</option>
+              <option value="hat">冒险帽</option>
+              <option value="helmet">骑士头盔</option>
+              <option value="ears">兽耳 / 精灵耳</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <span class="control-label">服装轮廓</span>
+            <select class="select-input" id="nb3Outfit" style="width:152px;">
+              <option value="tunic">勇者短袍</option>
+              <option value="cape">披风斗篷</option>
+              <option value="armor">板甲腰带</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <span class="control-label">手持装备</span>
+            <select class="select-input" id="nb3Weapon" style="width:152px;">
+              <option value="none">无武器</option>
+              <option value="sword">像素短剑</option>
+              <option value="staff">法杖</option>
+            </select>
+          </div>
+          <label class="toggle-row">
+            <span class="control-label">锁定头部 Tile (省 VRAM)</span>
+            <input type="checkbox" id="nb3LockHead" checked />
+          </label>
+          <label class="toggle-row">
+            <span class="control-label">双色盘头身分色</span>
+            <input type="checkbox" id="nb3DualPal" />
+          </label>
+          <label class="toggle-row">
+            <span class="control-label">显示 2-Bone IK 骨架</span>
+            <input type="checkbox" id="nb3ShowMannequin" />
+          </label>
+          <label class="toggle-row">
+            <span class="control-label">显示帧切分网格</span>
+            <input type="checkbox" id="nb3ShowGrid" checked />
+          </label>
+        </section>
+
+        <section class="section">
+          <div class="section-head">
+            <span class="section-title">NB3 AI 生图桥接 (零API)</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <button class="btn btn-sm" id="btnNb3ExportRef" style="justify-content:center;">导出带色卡 ref2 虚拟网格卡</button>
+            <button class="btn btn-sm" id="btnNb3CopyPrompt" style="justify-content:center;">复制 GBC 3色严格约束 Prompt</button>
+            <button class="btn btn-sm" id="btnNb3ImportRaw" style="justify-content:center;">导入 NB3 原图 → 无损抽帧</button>
+            <input type="file" id="fileNb3RawInput" accept="image/png,image/jpeg,image/webp" hidden />
+          </div>
+          <div class="hint-box">
+            导出含顶部 3 色色卡的 #FF00FF 参考卡给 NB3 生成，拖回原图即可自动按虚拟网格无损抽帧并对齐 RGB555。
+          </div>
+        </section>
+      </aside>
+
+      <div class="studio-center">
+        <div class="stage-toolbar">
+          <span class="section-title">自动镜像精灵表预览 (W←E / L←R)</span>
+          <span class="brand-sub" id="nb3MetricsBox">--</span>
+        </div>
+        <div class="studio-canvas-area">
+          <div class="canvas-frame">
+            <canvas id="nb3SheetCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <aside class="dock dock-right">
+        <section class="section">
+          <div class="section-head">
+            <span class="section-title">实时动画与方向预览</span>
+          </div>
+          <div class="anim-preview-box">
+            <canvas id="nb3AnimCanvas"></canvas>
+          </div>
+          <div class="seg-control" id="nb3DirBtns" style="width:100%; margin-top:8px; justify-content:space-between;">
+            <button class="seg-btn active" data-diridx="0" style="flex:1;">南/右</button>
+            <button class="seg-btn" data-diridx="1" style="flex:1;">东/左</button>
+            <button class="seg-btn" data-diridx="2" style="flex:1;">北</button>
+            <button class="seg-btn" data-diridx="3" style="flex:1;">西(镜像)</button>
+          </div>
+          <div class="slider-block" style="margin-top:10px;">
+            <div class="slider-head">
+              <span class="control-label">播放帧率</span>
+              <span class="control-val" id="valNb3Fps">6 FPS</span>
+            </div>
+            <input type="range" id="nb3Fps" min="2" max="12" step="1" value="6" />
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section-head">
+            <span class="section-title">输出与衔接</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <button class="btn btn-primary" id="btnNb3ToEditor" style="justify-content:center;">
+              送入精修编辑器 ③
+            </button>
+            <button class="btn" id="btnNb3ExportPng" style="justify-content:center;">
+              导出 1× 精灵表 PNG
+            </button>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Engine B: PLY2D Sprite-Stacking 3D Engine -->
+    <div class="engine-pane" data-engine="ply2d-stack" style="display:none;">
+      <aside class="dock dock-left">
+        <section class="section">
+          <div class="section-head">
+            <span class="section-title">PLY2D 体素堆叠模型</span>
+          </div>
+          <div class="control-row">
+            <span class="control-label">内置预设</span>
+            <select class="select-input" id="plyPreset" style="width:142px;">
+              <option value="car">复古像素赛车</option>
+              <option value="chest">RPG 立体宝箱</option>
+              <option value="tower">中世纪石塔</option>
+              <option value="ship">星际战机</option>
+              <option value="house">森林像素小屋</option>
+            </select>
+          </div>
+          <button class="btn btn-sm" id="btnPlyImportFile" style="width:100%; justify-content:center; margin-bottom:8px;">
+            导入外部 ASCII .ply 体素文件
+          </button>
+          <input type="file" id="filePlyInput" accept=".ply,.txt" hidden />
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <span class="control-label">旋转角度</span>
+              <span class="control-val" id="valPlyAngle">35°</span>
+            </div>
+            <input type="range" id="plyAngle" min="0" max="359" step="1" value="35" />
+          </div>
+          <div class="slider-block">
+            <div class="slider-head">
+              <span class="control-label">层堆叠间距 (Z-Step)</span>
+              <span class="control-val" id="valPlyZStep">1.0px</span>
+            </div>
+            <input type="range" id="plyZStep" min="0.5" max="2.0" step="0.1" value="1.0" />
+          </div>
+          <label class="toggle-row">
+            <span class="control-label">自动 360° 旋转预览</span>
+            <input type="checkbox" id="plyAutoSpin" checked />
+          </label>
+          <label class="toggle-row">
+            <span class="control-label">GBC 1px 自动外描边</span>
+            <input type="checkbox" id="plyAutoOutline" checked />
+          </label>
+          <label class="toggle-row">
+            <span class="control-label">高度明暗映射 (3色)</span>
+            <input type="checkbox" id="plyHeightShade" checked />
+          </label>
+        </section>
+
+        <section class="section">
+          <div class="section-head">
+            <span class="section-title">逐层 Z-Slice 像素编辑</span>
+            <span class="control-val" id="valPlySliceIdx">Z=4</span>
+          </div>
+          <input type="range" id="plySliceIdx" min="0" max="11" step="1" value="4" style="margin-bottom:8px;" />
+          <div class="seg-control" id="plyPaintSwatches" style="width:100%; margin-bottom:8px;">
+            <button class="seg-btn" data-val="1" style="flex:1;">深色</button>
+            <button class="seg-btn active" data-val="2" style="flex:1;">主色</button>
+            <button class="seg-btn" data-val="3" style="flex:1;">高光</button>
+            <button class="seg-btn" data-val="4" style="flex:1;">点缀</button>
+            <button class="seg-btn" data-val="0" style="flex:1;">擦除</button>
+          </div>
+          <div style="display:flex; justify-content:center;">
+            <canvas id="plySliceCanvas" class="slice-edit-canvas"></canvas>
+          </div>
+          <div class="hint-box">左键在当前高度层绘制，右键擦除；半透明底影为下一层洋葱皮参考。</div>
+        </section>
+      </aside>
+
+      <div class="studio-center">
+        <div class="stage-toolbar">
+          <span class="section-title">2D 切片堆叠 3D 实时视图（纯最近邻像素旋转 · 零模糊）</span>
+          <span class="brand-sub">16×16 × 12 Slices → 24×24 GBC OBJ</span>
+        </div>
+        <div class="studio-canvas-area">
+          <div class="canvas-frame">
+            <canvas id="ply3dCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <aside class="dock dock-right">
+        <section class="section">
+          <div class="section-head">
+            <span class="section-title">多视角烘焙为 2D 精灵表</span>
+          </div>
+          <div class="control-row">
+            <span class="control-label">烘焙角度数</span>
+            <select class="select-input" id="plyBakeDirs" style="width:130px;">
+              <option value="4">4 向 (90° 步进)</option>
+              <option value="8" selected>8 向 (45° 步进)</option>
+              <option value="16">16 向转盘</option>
+            </select>
+          </div>
+          <div class="anim-preview-box" style="margin-top:8px;">
+            <canvas id="plyBakePreview"></canvas>
+          </div>
+          <div class="brand-sub" id="plyMetricsBox" style="margin-top:6px; text-align:center;">--</div>
+          <div style="display:flex; flex-direction:column; gap:7px; margin-top:10px;">
+            <button class="btn btn-primary" id="btnPlyToEditor" style="justify-content:center;">
+              烘焙并送入精修编辑器 ③
+            </button>
+            <button class="btn" id="btnPlyExportStack" style="justify-content:center;">
+              导出烘焙精灵表 PNG
+            </button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================== STAGE 3: PRECISION EDITOR ==================== -->
+  <main class="workspace stage-view active" id="stageEditor">
     <!-- Left Dock: Tools & Solver Parameters -->
     <aside class="dock dock-left">
       <section class="section">
@@ -309,8 +694,65 @@
 
   <div class="toast" id="toast"></div>
 
+  <script src="style_seed.js"></script>
   <script src="presets.js"></script>
   <script src="engine.js"></script>
   <script src="app.js"></script>
+  <script src="inspiration.js"></script>
+  <script src="studio_engines.js"></script>
+  <script>
+    (function () {
+      const stages = {
+        inspiration: document.getElementById('stageInspiration'),
+        studio: document.getElementById('stageStudio'),
+        editor: document.getElementById('stageEditor')
+      };
+      const editorControls = document.getElementById('editorTopControls');
+
+      function switchStudioStage(stageId) {
+        if (!stages[stageId]) return;
+        Object.keys(stages).forEach((k) => {
+          stages[k].classList.toggle('active', k === stageId);
+        });
+        document.querySelectorAll('#stageNav .seg-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.stage === stageId);
+        });
+        if (editorControls) {
+          editorControls.style.display = stageId === 'editor' ? 'flex' : 'none';
+        }
+        if (stageId === 'studio' && window.GBCStudioEngines) {
+          window.GBCStudioEngines.renderNB3Views();
+          window.GBCStudioEngines.renderPlyViews();
+        }
+      }
+
+      function renderGlobalSeedPill(seed) {
+        const sw = document.getElementById('globalSeedSwatches');
+        const nm = document.getElementById('globalSeedName');
+        if (!sw || !nm || !window.GBCStyleSeed) return;
+        sw.innerHTML = seed.primaryPalette
+          .map((c) => `<span style="background:${window.GBCStyleSeed.rgbToHex(c)}"></span>`)
+          .join('');
+        nm.textContent = seed.name;
+      }
+
+      document.querySelectorAll('#stageNav .seg-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchStudioStage(btn.dataset.stage));
+      });
+      const pill = document.getElementById('globalSeedPill');
+      if (pill) {
+        pill.addEventListener('click', () => switchStudioStage('inspiration'));
+      }
+
+      window.switchStudioStage = switchStudioStage;
+      if (window.GBCStyleSeed) {
+        renderGlobalSeedPill(window.GBCStyleSeed.getSeed());
+        window.GBCStyleSeed.subscribe(renderGlobalSeedPill);
+      }
+      if (window.GBCInspiration) window.GBCInspiration.init();
+      if (window.GBCStudioEngines) window.GBCStudioEngines.init();
+      switchStudioStage('inspiration');
+    })();
+  </script>
 </body>
 </html>

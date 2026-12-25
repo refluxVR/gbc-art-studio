@@ -1142,6 +1142,96 @@
     else if (k === 'g') $('btnToggleGrid').click();
   });
 
+  // ---- Cross-Stage Bridge (Stage 1 / Stage 2 <-> Stage 3 Editor) ----
+  async function importCanvasIntoEditor(srcCanvas, options = {}) {
+    if (!srcCanvas) return;
+    const dataUrl = srcCanvas.toDataURL('image/png');
+    state.assetName = options.assetName || 'GBC_ASSET';
+    state.rawImage = await loadImageFromUrl(dataUrl);
+
+    if (options.mode && E.MODES[options.mode]) {
+      state.mode = options.mode;
+      document.querySelectorAll('#modeSwitch .seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mode === state.mode);
+      });
+      $('overlaySliderBlock').style.display = E.MODES[state.mode].transparent ? 'block' : 'none';
+    }
+
+    state.canvasPreset = options.canvasPreset || 'native';
+    $('canvasSizePreset').value = state.canvasPreset;
+    $('customSizeRow').style.display = state.canvasPreset === 'custom' ? 'flex' : 'none';
+    state.offsetX = 0;
+    state.offsetY = 0;
+    $('offsetX').value = 0;
+    $('offsetY').value = 0;
+    state.lockedTiles = {};
+    state.manualOverlays = [];
+
+    if (options.palettes && Array.isArray(options.palettes) && options.palettes.length) {
+      const modeCols = E.MODES[state.mode].colsPerPal;
+      const padded = [];
+      for (let p = 0; p < 8; p++) {
+        const src = options.palettes[p] || options.palettes[0];
+        const pal = [];
+        for (let c = 0; c < modeCols; c++) {
+          pal.push([...(src[Math.min(c, src.length - 1)] || [16, 24, 48])]);
+        }
+        padded.push(pal);
+      }
+      state.palettes = padded;
+      state.lockedPalettes = new Array(8).fill(false);
+      const lockCount = options.lockPaletteCount || 0;
+      for (let i = 0; i < Math.min(8, lockCount); i++) {
+        state.lockedPalettes[i] = true;
+      }
+    } else {
+      state.lockedPalettes = new Array(8).fill(false);
+    }
+
+    rebuildSourceData(true);
+    runOptimize(false);
+
+    if (typeof window.switchStudioStage === 'function') {
+      window.switchStudioStage('editor');
+    }
+    showToast(options.toast || `已载入 ${state.assetName} (${srcCanvas.width}×${srcCanvas.height}) 至精修编辑器`);
+  }
+
+  function pushCurrentPaletteToStyleSeed() {
+    if (!window.GBCStyleSeed || !state.result || !state.result.palettes) return;
+    const p0 = state.result.palettes[0];
+    const p1 = state.result.palettes[1] || p0;
+    const c = document.createElement('canvas');
+    c.width = state.result.width;
+    c.height = state.result.height;
+    const cctx = c.getContext('2d');
+    const id = cctx.createImageData(c.width, c.height);
+    id.data.set(state.result.rgba);
+    cctx.putImageData(id, 0, 0);
+    window.GBCStyleSeed.updateSeed({
+      id: 'from_editor_' + Date.now(),
+      name: `${state.assetName} 基准`,
+      targetMode: state.mode,
+      primaryPalette: p0.slice(0, 3),
+      accentPalette: p1.slice(0, 3),
+      refDataUrl: c.toDataURL('image/png'),
+      refWidth: c.width,
+      refHeight: c.height
+    });
+    showToast('已将当前色盘与画布提取为全局美学基准 (Style Seed)');
+  }
+
+  const btnPushSeed = $('btnPushSeedFromEditor');
+  if (btnPushSeed) {
+    btnPushSeed.addEventListener('click', pushCurrentPaletteToStyleSeed);
+  }
+
+  window.GBCEditorBridge = {
+    importCanvasIntoEditor,
+    pushCurrentPaletteToStyleSeed,
+    showToast
+  };
+
   // Boot with built-in 80×48 sample preset
   loadSamplePreset();
 })();
